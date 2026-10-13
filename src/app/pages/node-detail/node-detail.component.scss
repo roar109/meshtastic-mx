@@ -316,6 +316,12 @@
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: var(--fs-sm);
   color: var(--text-muted);
+
+  a {
+    font-family: var(--font-sans);
+    font-weight: 650;
+    color: var(--accent);
+  }
 }
 
 // Mensajes

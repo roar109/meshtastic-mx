@@ -46,14 +46,26 @@ export const STATUS_LABELS: Record<NodeStatus, string> = {
   offline: 'Desconectado',
 };
 
+/** Días sin reportar a partir de los cuales un nodo se considera abandonado (no cuenta como red actual). */
+export const STALE_DAYS = 30;
+
+export function isStale(lastSeenUs: number | undefined, now = Date.now()): boolean {
+  return !lastSeenUs || now - lastSeenUs / 1000 >= STALE_DAYS * DAY_MS;
+}
+
+export function isActiveWithin(lastSeenUs: number | undefined, days: number, now = Date.now()): boolean {
+  return !!lastSeenUs && now - lastSeenUs / 1000 < days * DAY_MS;
+}
+
 /** Filtro de actividad de la página de Red (se guarda en la URL como ?actividad=). */
-export type ActivityFilter = 'todos' | 'en-linea' | '24h' | '7d' | 'inactivos';
+export type ActivityFilter = 'todos' | 'en-linea' | '24h' | '7d' | '30d' | 'inactivos';
 
 export const ACTIVITY_OPTIONS: { value: ActivityFilter; label: string }[] = [
   { value: 'todos', label: 'Cualquier actividad' },
   { value: 'en-linea', label: 'En línea (< 2 h)' },
   { value: '24h', label: 'Activos 24 h' },
   { value: '7d', label: 'Activos 7 días' },
+  { value: '30d', label: 'Activos 30 días' },
   { value: 'inactivos', label: 'Sin actividad > 7 días' },
 ];
 
@@ -66,6 +78,8 @@ export function matchesActivity(lastSeenUs: number, filter: ActivityFilter, now 
       return age < DAY_MS;
     case '7d':
       return age < 7 * DAY_MS;
+    case '30d':
+      return age < STALE_DAYS * DAY_MS;
     case 'inactivos':
       return age >= 7 * DAY_MS;
     default:

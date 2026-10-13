@@ -20,17 +20,17 @@ import { DailyBarsComponent } from '../daily-bars/daily-bars.component';
   template: `
     <div class="stats-grid">
       <app-stat-tile
-        label="Nodos registrados"
-        icon="fa-tower-broadcast"
-        hint="Histórico en México"
-        [value]="totals()?.total"
+        label="Nodos activos"
+        icon="fa-signal"
+        hint="Vistos en los últimos 7 días"
+        [value]="stats()?.active_nodes"
         [loading]="loading()"
       />
       <app-stat-tile
-        label="Nodos activos"
-        icon="fa-signal"
-        hint="Últimos 7 días"
-        [value]="stats()?.active_nodes"
+        label="Nodos registrados"
+        icon="fa-tower-broadcast"
+        hint="Histórico, incluye inactivos"
+        [value]="totals()?.total"
         [loading]="loading()"
       />
       <app-stat-tile

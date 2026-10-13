@@ -43,10 +43,10 @@ export class ProjectsComponent {
     });
 
     if (isPlatformBrowser(inject(PLATFORM_ID))) {
-      inject(MeshService).getNodeTotals()
+      inject(MeshService).getStats()
         .pipe(takeUntilDestroyed(inject(DestroyRef)))
         .subscribe({
-          next: (totals) => this.nationalNodes.set(totals.total.toLocaleString('es-MX')),
+          next: (stats) => this.nationalNodes.set(stats.active_nodes.toLocaleString('es-MX')),
           error: () => this.nationalNodes.set(null),
         });
     }

@@ -64,7 +64,12 @@
             @if (v.node.short_name) {
               <span class="chip">{{ v.node.short_name }}</span>
             }
-            <span class="chip chip--accent">{{ v.role }}</span>
+            @if (v.role) {
+              <span class="chip chip--accent">{{ v.role }}</span>
+            }
+            @if (v.region) {
+              <span class="chip"><i class="fa-solid fa-location-dot" aria-hidden="true"></i> {{ v.region.name }}</span>
+            }
             @if (v.node.is_mqtt_gateway) {
               <span class="chip chip--accent"><i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i> Gateway MQTT</span>
             }
@@ -199,9 +204,15 @@
           </div>
           <dl class="info-list">
             <div><dt>Hardware</dt><dd>{{ v.node.hw_model || '—' }}</dd></div>
-            <div><dt>Rol</dt><dd>{{ v.role }}</dd></div>
-            <div><dt>Firmware</dt><dd>{{ v.node.firmware || 'No reportado' }}</dd></div>
-            <div><dt>Canal</dt><dd>{{ v.node.channel || '—' }}</dd></div>
+            @if (v.role) {
+              <div><dt>Rol</dt><dd>{{ v.role }}</dd></div>
+            }
+            @if (v.node.firmware) {
+              <div><dt>Firmware</dt><dd>{{ v.node.firmware }}</dd></div>
+            }
+            @if (v.node.channel) {
+              <div><dt>Canal</dt><dd>{{ v.node.channel }}</dd></div>
+            }
             <div><dt>Última actividad</dt><dd>{{ v.lastSeenExact }}</dd></div>
             <div><dt>Primera vez visto</dt><dd>{{ v.firstSeen }}</dd></div>
           </dl>
@@ -214,7 +225,12 @@
           </div>
           @if (v.coords; as c) {
             <app-mesh-map [nodes]="[v.node]" [single]="true" [height]="260" />
-            <p class="coords">{{ c.lat.toFixed(5) }}, {{ c.lng.toFixed(5) }}</p>
+            <p class="coords">
+              @if (v.region) {
+                <a [routerLink]="['/network']" [queryParams]="{ estado: v.region.slug }">{{ v.region.name }}</a> ·
+              }
+              {{ c.lat.toFixed(5) }}, {{ c.lng.toFixed(5) }}
+            </p>
             <div class="panel__actions">
               <a class="btn btn-secondary btn--sm" [href]="v.googleMaps" target="_blank" rel="noopener">
                 Google Maps <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i>

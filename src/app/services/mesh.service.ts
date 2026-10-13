@@ -12,9 +12,12 @@ import {
     TelemetryPoint,
 } from '../models/mesh.model';
 import { normalizeModel, parseTelemetry } from '../utils/node-utils';
+import { MxState, MxStatesFile } from '../utils/mx-states';
 
 /** La API de MeshView entrega como máximo 200 nodos por petición. */
 const NODES_PAGE_SIZE = 200;
+/** Lista completa ya unida y cacheada en el CDN (api/nodes.mjs). */
+const AGGREGATE_NODES_URL = '/api/nodes';
 /** Tiempo que reutilizamos la lista completa de nodos entre páginas. */
 const NODES_CACHE_MS = 60_000;
 
@@ -33,7 +36,10 @@ export class MeshService {
     private stats$?: Observable<MeshStats>;
     private totals$?: Observable<NodeTotals>;
     private firmware$?: Observable<string>;
+    private states$?: Observable<MxState[]>;
     private hardwareRequested = false;
+    /** /api/nodes no respondió (p. ej. en ng serve): no volver a intentarlo en esta sesión. */
+    private aggregateUnavailable = false;
 
     /** Imagen oficial por modelo normalizado (se llena con loadHardwareImages). */
     private readonly hwImages = signal<ReadonlyMap<string, string>>(new Map());
@@ -48,15 +54,23 @@ export class MeshService {
         const expired = Date.now() - this.allNodesFetchedAt > NODES_CACHE_MS;
         if (!this.allNodes$ || force || expired) {
             this.allNodesFetchedAt = Date.now();
-            const fetchPage = (page: number) =>
-                this.http.get<NodesResponse>(`${this.baseUrl}/nodes`, {
-                    params: { limit: NODES_PAGE_SIZE, page },
-                });
 
-            this.allNodes$ = fetchPage(1).pipe(
-                expand((res) => (res.has_next ? fetchPage(res.page + 1) : EMPTY)),
-                reduce((all, res) => all.concat(res.nodes), [] as MeshNode[]),
-                map((nodes) => dedupeNodes(nodes)),
+            // En producción, /api/nodes (función de Vercel) entrega la lista completa cacheada en el CDN.
+            // Si no existe (ng serve) o falla, se pagina directamente contra MeshView.
+            const source$ = this.aggregateUnavailable
+                ? this.fetchAllPages()
+                : this.http.get<{ nodes: MeshNode[] }>(AGGREGATE_NODES_URL).pipe(
+                      map((res) => {
+                          if (!Array.isArray(res?.nodes)) throw new Error('Respuesta inesperada de /api/nodes');
+                          return res.nodes;
+                      }),
+                      catchError(() => {
+                          this.aggregateUnavailable = true;
+                          return this.fetchAllPages();
+                      }),
+                  );
+
+            this.allNodes$ = source$.pipe(
                 catchError((err) => {
                     // No guardar un error en caché: el siguiente intento vuelve a pedir.
                     this.allNodes$ = undefined;
@@ -66,6 +80,33 @@ export class MeshService {
             );
         }
         return this.allNodes$;
+    }
+
+    /** Recorre las páginas de MeshView mientras `has_next` sea true. */
+    private fetchAllPages(): Observable<MeshNode[]> {
+        const fetchPage = (page: number) =>
+            this.http.get<NodesResponse>(`${this.baseUrl}/nodes`, {
+                params: { limit: NODES_PAGE_SIZE, page },
+            });
+
+        return fetchPage(1).pipe(
+            expand((res) => (res.has_next ? fetchPage(res.page + 1) : EMPTY)),
+            reduce((all, res) => all.concat(res.nodes), [] as MeshNode[]),
+            map((nodes) => dedupeNodes(nodes)),
+        );
+    }
+
+    /** Contornos simplificados de los 32 estados (INEGI vía geoBoundaries), para ubicar cada nodo. */
+    getStates(): Observable<MxState[]> {
+        this.states$ ??= this.http.get<MxStatesFile>('/data/mx-states.json').pipe(
+            map((file) => file.states),
+            catchError((err) => {
+                this.states$ = undefined;
+                throw err;
+            }),
+            shareReplay({ bufferSize: 1, refCount: false }),
+        );
+        return this.states$;
     }
 
     getNodeById(nodeId: number): Observable<MeshNode | null> {

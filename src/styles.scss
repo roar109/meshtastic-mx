@@ -99,6 +99,11 @@ h4 {
   background: var(--surface-2);
 }
 
+// Mapa oscuro: los mosaicos de OSM invertidos (sólo los mosaicos; marcadores y controles conservan sus colores).
+.mesh-map[data-tiles='dark'] .leaflet-tile-pane {
+  filter: invert(100%) hue-rotate(180deg) brightness(92%) contrast(88%) saturate(60%);
+}
+
 .leaflet-popup.mesh-popup {
   .leaflet-popup-content-wrapper {
     background: var(--surface);

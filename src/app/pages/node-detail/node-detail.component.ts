@@ -1,7 +1,7 @@
 import { Component, DestroyRef, PLATFORM_ID, computed, effect, inject, signal, untracked } from '@angular/core';
 import { isPlatformBrowser, Location } from '@angular/common';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { Title } from '@angular/platform-browser';
+import { Meta, Title } from '@angular/platform-browser';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { Subscription, forkJoin, map } from 'rxjs';
 import { MeshService } from '../../services/mesh.service';
@@ -20,6 +20,7 @@ import {
   roleLabel,
   timeAgo,
 } from '../../utils/node-utils';
+import { MxState, OUTSIDE_MX, nodeRegion } from '../../utils/mx-states';
 
 interface ChartDef {
   key: keyof TelemetryMetrics;
@@ -56,6 +57,7 @@ export class NodeDetailComponent {
   private readonly router = inject(Router);
   private readonly location = inject(Location);
   private readonly title = inject(Title);
+  private readonly meta = inject(Meta);
   private readonly destroyRef = inject(DestroyRef);
   private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
 
@@ -72,6 +74,7 @@ export class NodeDetailComponent {
   protected readonly failed = signal(false);
   protected readonly copied = signal(false);
   protected readonly now = signal(Date.now());
+  private readonly states = signal<MxState[]>([]);
 
   private request?: Subscription;
 
@@ -86,7 +89,8 @@ export class NodeDetailComponent {
       displayId: displayId(node.id),
       status,
       statusLabel: STATUS_LABELS[status],
-      role: roleLabel(node.role),
+      role: node.role ? roleLabel(node.role) : '',
+      region: nodeRegion(this.states(), node),
       image: this.mesh.getDeviceImage(node.hw_model),
       lastSeen: timeAgo(node.last_seen_us, this.now()),
       lastSeenExact: dateTime.format(new Date(node.last_seen_us / 1000)),
@@ -161,6 +165,9 @@ export class NodeDetailComponent {
   constructor() {
     if (!this.isBrowser) return;
     this.mesh.loadHardwareImages();
+    this.mesh.getStates()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({ next: (states) => this.states.set(states), error: () => this.states.set([]) });
 
     effect(() => {
       const id = this.nodeId();
@@ -172,11 +179,16 @@ export class NodeDetailComponent {
     });
 
     effect(() => {
-      const name = this.node()?.long_name;
-      this.title.setTitle(name ? `${name} · Red Meshtastic México` : 'Nodo · Red Meshtastic México');
+      const v = this.view();
+      if (!v) return;
+      const name = v.node.long_name || v.displayId;
+      this.title.setTitle(`${name} · Meshtastic México`);
+      const details = [v.node.hw_model, v.region && v.region.slug !== OUTSIDE_MX ? v.region.name : ''].filter(Boolean).join(', ');
+      this.meta.updateTag({
+        name: 'description',
+        content: `Nodo ${name}${details ? ` (${details})` : ''} de la red Meshtastic de México: estado, telemetría, ubicación y mensajes.`,
+      });
     });
-
-    this.destroyRef.onDestroy(() => this.title.setTitle('MeshtasticMx'));
   }
 
   load(id = this.nodeId()): void {

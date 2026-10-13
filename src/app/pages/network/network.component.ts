@@ -14,8 +14,11 @@ import {
     ACTIVITY_OPTIONS,
     ActivityFilter,
     NO_ROLE,
+    STALE_DAYS,
     STATUS_LABELS,
     displayId,
+    isActiveWithin,
+    isStale,
     matchesActivity,
     nodeCoords,
     nodeHex,
@@ -25,13 +28,15 @@ import {
     timeAgo,
     timeAgoMs,
 } from '../../utils/node-utils';
+import { MxState, NodeRegion, OUTSIDE_MX, nodeRegion } from '../../utils/mx-states';
 
-type Tab = 'nodos' | 'mensajes' | 'mapa';
+type Tab = 'nodos' | 'mensajes' | 'mapa' | 'estados';
 
 const TABS: { value: Tab; label: string; icon: string }[] = [
     { value: 'nodos', label: 'Nodos', icon: 'fa-tower-broadcast' },
     { value: 'mensajes', label: 'Mensajes', icon: 'fa-comments' },
     { value: 'mapa', label: 'Mapa', icon: 'fa-map-location-dot' },
+    { value: 'estados', label: 'Estados', icon: 'fa-map' },
 ];
 
 const NODES_PER_PAGE = 48;
@@ -63,7 +68,7 @@ export class NetworkComponent {
 
     protected readonly tab = computed<Tab>(() => {
         const value = this.params().get('tab');
-        return value === 'mensajes' || value === 'mapa' ? value : 'nodos';
+        return value === 'mensajes' || value === 'mapa' || value === 'estados' ? value : 'nodos';
     });
     protected readonly query = computed(() => this.params().get('q') ?? '');
     protected readonly role = computed(() => this.params().get('rol') ?? '');
@@ -71,11 +76,20 @@ export class NetworkComponent {
         const value = this.params().get('actividad') as ActivityFilter | null;
         return ACTIVITY_OPTIONS.some((o) => o.value === value) ? value! : 'todos';
     });
+    /** Slug del estado (?estado=jalisco) o "fuera" para los nodos con posición fuera de México. */
+    protected readonly region = computed(() => this.params().get('estado') ?? '');
+    /** En el mapa, los nodos sin reportar en más de STALE_DAYS días se ocultan salvo con ?inactivos=1. */
+    protected readonly showStale = computed(() => this.params().get('inactivos') === '1');
     private readonly requestedPage = computed(() => Math.max(1, Number(this.params().get('pagina')) || 1));
 
-    protected readonly hasFilters = computed(() => !!this.query() || !!this.role() || this.activity() !== 'todos');
+    protected readonly hasFilters = computed(
+        () => !!this.query() || !!this.role() || this.activity() !== 'todos' || !!this.region(),
+    );
     /** Cambia cuando cambian los filtros: el mapa se re-encuadra sólo entonces. */
-    protected readonly filterKey = computed(() => `${this.query()}|${this.role()}|${this.activity()}`);
+    protected readonly filterKey = computed(
+        () => `${this.query()}|${this.role()}|${this.activity()}|${this.region()}|${this.showStale()}`,
+    );
+    protected readonly staleDays = STALE_DAYS;
 
     // ---------- Datos ----------
     protected readonly nodes = signal<MeshNode[]>([]);
@@ -85,6 +99,8 @@ export class NetworkComponent {
     protected readonly lastUpdated = signal<number | null>(null);
     protected readonly latestFirmware = signal('');
     protected readonly stats = signal<MeshStats | null>(null);
+    protected readonly states = signal<MxState[]>([]);
+    protected readonly statesError = signal(false);
 
     protected readonly packets = signal<MeshPacket[]>([]);
     protected readonly loadingPackets = signal(false);
@@ -100,14 +116,78 @@ export class NetworkComponent {
         const now = this.now();
         let online = 0;
         let active24h = 0;
-        let withPosition = 0;
+        let active7d = 0;
+        let stale = 0;
         for (const node of this.nodes()) {
             const status = nodeStatus(node.last_seen_us, now);
             if (status === 'online') online++;
             if (status !== 'offline') active24h++;
-            if (nodeCoords(node)) withPosition++;
+            if (isActiveWithin(node.last_seen_us, 7, now)) active7d++;
+            if (isStale(node.last_seen_us, now)) stale++;
         }
-        return { total: this.nodes().length, online, active24h, withPosition };
+        return { total: this.nodes().length, online, active24h, active7d, stale };
+    });
+
+    protected readonly staleHint = computed(() => {
+        const stale = this.summary().stale;
+        return stale
+            ? `${stale.toLocaleString('es-MX')} sin reportar en más de ${STALE_DAYS} días`
+            : 'Todos los que han reportado';
+    });
+
+    /** Región (estado o "fuera de México") de cada nodo con posición. Vacío hasta cargar los estados. */
+    private readonly regions = computed(() => {
+        const states = this.states();
+        const byNode = new Map<number, NodeRegion | null>();
+        if (!states.length) return byNode;
+        for (const node of this.nodes()) byNode.set(node.node_id, nodeRegion(states, node));
+        return byNode;
+    });
+
+    /** Opciones del filtro de estado: sólo los que tienen nodos, de más a menos; "Fuera de México" al final. */
+    protected readonly regionOptions = computed(() => {
+        const counts = new Map<string, { name: string; count: number }>();
+        for (const region of this.regions().values()) {
+            if (!region) continue;
+            const entry = counts.get(region.slug) ?? { name: region.name, count: 0 };
+            entry.count++;
+            counts.set(region.slug, entry);
+        }
+        return [...counts.entries()]
+            .map(([value, { name, count }]) => ({ value, label: name, count }))
+            .sort((a, b) => (a.value === OUTSIDE_MX ? 1 : b.value === OUTSIDE_MX ? -1 : b.count - a.count));
+    });
+
+    /** Ranking por estado para la pestaña "Estados": activos en 7 días y registrados. */
+    protected readonly stateRanking = computed(() => {
+        const now = this.now();
+        const regions = this.regions();
+        const rows = new Map(this.states().map((s) => [s.slug, { slug: s.slug, name: s.name, active: 0, total: 0 }]));
+        const outside = { active: 0, total: 0 };
+        let noPosition = 0;
+        for (const node of this.nodes()) {
+            const region = regions.get(node.node_id);
+            if (!region) {
+                noPosition++;
+                continue;
+            }
+            const row = region.slug === OUTSIDE_MX ? outside : rows.get(region.slug);
+            if (!row) continue;
+            row.total++;
+            if (isActiveWithin(node.last_seen_us, 7, now)) row.active++;
+        }
+        const all = [...rows.values()];
+        const withNodes = all
+            .filter((r) => r.total > 0)
+            .sort((a, b) => b.active - a.active || b.total - a.total || a.name.localeCompare(b.name, 'es'));
+        const maxActive = Math.max(1, ...withNodes.map((r) => r.active));
+        return {
+            rows: withNodes.map((r) => ({ ...r, percent: (r.active / maxActive) * 100 })),
+            empty: all.filter((r) => r.total === 0).map((r) => r.name),
+            statesWithActive: withNodes.filter((r) => r.active > 0).length,
+            outside,
+            noPosition,
+        };
     });
 
     protected readonly roleOptions = computed(() => {
@@ -125,21 +205,31 @@ export class NetworkComponent {
         const term = this.query().trim().toLowerCase();
         const role = this.role();
         const activity = this.activity();
+        const region = this.region();
+        const regions = this.regions();
         const now = this.now();
 
         return this.nodes()
             .filter((node) => {
                 if (role && (node.role || NO_ROLE) !== role) return false;
                 if (!matchesActivity(node.last_seen_us, activity, now)) return false;
+                if (region && regions.get(node.node_id)?.slug !== region) return false;
                 if (!term) return true;
                 return (
                     node.long_name?.toLowerCase().includes(term) ||
                     node.short_name?.toLowerCase().includes(term) ||
                     node.id.toLowerCase().includes(term) ||
-                    node.hw_model?.toLowerCase().includes(term)
+                    node.hw_model?.toLowerCase().includes(term) ||
+                    regions.get(node.node_id)?.name.toLowerCase().includes(term)
                 );
             })
             .sort((a, b) => b.last_seen_us - a.last_seen_us);
+    });
+
+    /** Nodos de la lista actual que no reportan hace más de STALE_DAYS días (quedan al final). */
+    protected readonly staleInResults = computed(() => {
+        const now = this.now();
+        return this.filteredNodes().filter((n) => isStale(n.last_seen_us, now)).length;
     });
 
     protected readonly totalPages = computed(() => Math.max(1, Math.ceil(this.filteredNodes().length / NODES_PER_PAGE)));
@@ -148,6 +238,7 @@ export class NetworkComponent {
     /** Tarjetas de la página actual, con todo lo que muestra la plantilla ya calculado. */
     protected readonly pageNodes = computed(() => {
         const now = this.now();
+        const regions = this.regions();
         const start = (this.page() - 1) * NODES_PER_PAGE;
         return this.filteredNodes()
             .slice(start, start + NODES_PER_PAGE)
@@ -163,11 +254,28 @@ export class NetworkComponent {
                     role: node.role ? roleLabel(node.role) : '',
                     image: this.mesh.getDeviceImage(node.hw_model),
                     hasPosition: !!nodeCoords(node),
+                    regionName: regions.get(node.node_id)?.name ?? '',
+                    // Casi toda la red usa LongFast: el canal sólo se muestra cuando es distinto.
+                    channel: node.channel && node.channel !== 'LongFast' ? node.channel : '',
                 };
             });
     });
 
-    protected readonly mappableCount = computed(() => this.filteredNodes().filter((n) => nodeCoords(n)).length);
+    /** El mapa muestra la red actual: sin filtro de actividad, oculta los nodos abandonados salvo que se pidan. */
+    protected readonly hideStaleOnMap = computed(() => this.activity() === 'todos' && !this.showStale());
+
+    protected readonly mapNodes = computed(() => {
+        const nodes = this.filteredNodes().filter((n) => nodeCoords(n));
+        if (!this.hideStaleOnMap()) return nodes;
+        const now = this.now();
+        return nodes.filter((n) => !isStale(n.last_seen_us, now));
+    });
+
+    /** Nodos con posición que no reportan hace más de STALE_DAYS días (para el interruptor del mapa). */
+    protected readonly staleOnMapCount = computed(() => {
+        const now = this.now();
+        return this.filteredNodes().filter((n) => nodeCoords(n) && isStale(n.last_seen_us, now)).length;
+    });
 
     protected readonly filteredPackets = computed(() => {
         const term = this.query().trim().toLowerCase();
@@ -203,6 +311,15 @@ export class NetworkComponent {
         this.mesh.getStats()
             .pipe(takeUntilDestroyed(this.destroyRef))
             .subscribe({ next: (s) => this.stats.set(s), error: () => this.stats.set(null) });
+        this.mesh.getStates()
+            .pipe(takeUntilDestroyed(this.destroyRef))
+            .subscribe({
+                next: (states) => this.states.set(states),
+                error: (err) => {
+                    console.error('Error fetching states:', err);
+                    this.statesError.set(true);
+                },
+            });
 
         interval(15_000)
             .pipe(takeUntilDestroyed(this.destroyRef))
@@ -254,8 +371,27 @@ export class NetworkComponent {
         this.updateParams({ actividad: value === 'todos' ? null : value, pagina: null });
     }
 
+    setRegion(event: Event): void {
+        this.updateParams({ estado: (event.target as HTMLSelectElement).value || null, pagina: null });
+    }
+
+    /** Desde la pestaña "Estados": ver los nodos de un estado. */
+    showRegion(slug: string): void {
+        this.updateParams({ tab: null, estado: slug, pagina: null });
+        document.getElementById('network-results')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    /** Ocultar de la lista los nodos abandonados (atajo del aviso). */
+    showRecentOnly(): void {
+        this.updateParams({ actividad: '30d', pagina: null });
+    }
+
+    toggleStale(event: Event): void {
+        this.updateParams({ inactivos: (event.target as HTMLInputElement).checked ? '1' : null }, true);
+    }
+
     clearFilters(): void {
-        this.updateParams({ q: null, rol: null, actividad: null, pagina: null });
+        this.updateParams({ q: null, rol: null, actividad: null, estado: null, inactivos: null, pagina: null });
     }
 
     goToPage(page: number): void {

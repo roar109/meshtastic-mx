@@ -16,28 +16,35 @@ import { Router } from '@angular/router';
 import type * as Leaflet from 'leaflet';
 import { MeshNode } from '../../models/mesh.model';
 import { Theme, ThemeService } from '../../services/theme.service';
-import { NodeStatus, STATUS_LABELS, nodeCoords, nodeHex, nodeStatus, roleLabel, timeAgo } from '../../utils/node-utils';
+import { NodeStatus, STALE_DAYS, STATUS_LABELS, isStale, nodeCoords, nodeHex, nodeStatus, roleLabel, timeAgo } from '../../utils/node-utils';
 
 const MEXICO_CENTER: Leaflet.LatLngTuple = [23.6345, -102.5528];
 
-const TILES: Record<Theme, { url: string; attribution: string }> = {
-  light: {
-    url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-  },
-  dark: {
-    url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
-  },
-};
+// Un solo proveedor de mosaicos (OSM, sin clave de API). En modo oscuro se invierten con CSS
+// (ver .mesh-map[data-tiles='dark'] en styles.scss): los mosaicos oscuros de CARTO ahora exigen clave.
+const TILE_URL = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
+const TILE_ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
 
 /** Rectángulo aproximado que contiene el territorio mexicano. */
 function insideMexico(lat: number, lng: number): boolean {
   return lat >= 14 && lat <= 33 && lng >= -118.5 && lng <= -86.5;
 }
 
+/** Marcador del mapa: los estados de actividad más "abandonado" (sin reportar en más de STALE_DAYS días). */
+type MapStatus = NodeStatus | 'stale';
+
 /** Orden de dibujo: los nodos en línea quedan encima. */
-const DRAW_ORDER: NodeStatus[] = ['offline', 'idle', 'online'];
+const DRAW_ORDER: MapStatus[] = ['stale', 'offline', 'idle', 'online'];
+
+const MAP_LABELS: Record<MapStatus, string> = {
+  ...STATUS_LABELS,
+  offline: 'Desconectado (1-30 días)',
+  stale: `Sin reportar (+${STALE_DAYS} días)`,
+};
+
+function mapStatus(lastSeenUs: number, now: number): MapStatus {
+  return isStale(lastSeenUs, now) ? 'stale' : nodeStatus(lastSeenUs, now);
+}
 
 /**
  * Mapa Leaflet de nodos. Modo red: todos los nodos con posición, coloreados por actividad,
@@ -49,11 +56,14 @@ const DRAW_ORDER: NodeStatus[] = ['offline', 'idle', 'online'];
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="map-frame" [style]="'--map-h: ' + height() + 'px'">
-      <div #mapEl class="map" [attr.aria-label]="single() ? 'Mapa con la ubicación del nodo' : 'Mapa de nodos'" role="region"></div>
+      <div #mapEl class="map mesh-map" [attr.aria-label]="single() ? 'Mapa con la ubicación del nodo' : 'Mapa de nodos'" role="region"></div>
       @if (!single()) {
         <ul class="legend" aria-label="Leyenda">
           @for (s of legend(); track s.status) {
-            <li><span class="status" [attr.data-status]="s.status">{{ s.label }}</span> <strong>{{ s.count }}</strong></li>
+            <li [class.legend__stale]="s.status === 'stale'">
+              <span class="status" [attr.data-status]="s.status === 'stale' ? 'offline' : s.status">{{ s.label }}</span>
+              <strong>{{ s.count }}</strong>
+            </li>
           }
         </ul>
       }
@@ -106,6 +116,10 @@ const DRAW_ORDER: NodeStatus[] = ['offline', 'idle', 'online'];
         color: var(--text);
         font-variant-numeric: tabular-nums;
       }
+
+      .legend__stale .status::before {
+        opacity: 0.4;
+      }
     }
   `,
 })
@@ -126,21 +140,18 @@ export class MeshMapComponent {
   private tiles?: Leaflet.TileLayer;
   private markers?: Leaflet.LayerGroup;
   private renderer?: Leaflet.Renderer;
-  private tileTheme?: Theme;
   private lastFitKey?: string;
   private readonly ready = signal(false);
 
   protected readonly legend = computed(() => {
-    const counts: Record<NodeStatus, number> = { online: 0, idle: 0, offline: 0 };
+    const counts: Record<MapStatus, number> = { online: 0, idle: 0, offline: 0, stale: 0 };
     const now = Date.now();
     for (const node of this.nodes()) {
-      if (nodeCoords(node)) counts[nodeStatus(node.last_seen_us, now)]++;
+      if (nodeCoords(node)) counts[mapStatus(node.last_seen_us, now)]++;
     }
-    return (['online', 'idle', 'offline'] as NodeStatus[]).map((status) => ({
-      status,
-      label: STATUS_LABELS[status],
-      count: counts[status],
-    }));
+    return (['online', 'idle', 'offline', 'stale'] as MapStatus[])
+      .filter((status) => status !== 'stale' || counts.stale > 0)
+      .map((status) => ({ status, label: MAP_LABELS[status], count: counts[status] }));
   });
 
   constructor() {
@@ -188,11 +199,9 @@ export class MeshMapComponent {
   }
 
   private applyTiles(theme: Theme): void {
-    if (!this.L || !this.map || this.tileTheme === theme) return;
-    this.tiles?.remove();
-    const { url, attribution } = TILES[theme];
-    this.tiles = this.L.tileLayer(url, { attribution, maxZoom: 19, crossOrigin: true }).addTo(this.map);
-    this.tileTheme = theme;
+    if (!this.L || !this.map) return;
+    this.tiles ??= this.L.tileLayer(TILE_URL, { attribution: TILE_ATTRIBUTION, maxZoom: 19, crossOrigin: true }).addTo(this.map);
+    this.mapEl().nativeElement.dataset['tiles'] = theme;
   }
 
   private drawMarkers(nodes: MeshNode[], fitKey: string): void {
@@ -207,7 +216,7 @@ export class MeshMapComponent {
     this.markers.clearLayers();
     const now = Date.now();
     const placed = nodes
-      .map((node) => ({ node, coords: nodeCoords(node), status: nodeStatus(node.last_seen_us, now) }))
+      .map((node) => ({ node, coords: nodeCoords(node), status: mapStatus(node.last_seen_us, now) }))
       .filter((item) => item.coords)
       .sort((a, b) => DRAW_ORDER.indexOf(a.status) - DRAW_ORDER.indexOf(b.status));
 
@@ -215,13 +224,14 @@ export class MeshMapComponent {
       const marker = L.circleMarker([coords!.lat, coords!.lng], {
         renderer: this.renderer,
         radius: this.single() ? 9 : 6,
-        fillColor: this.single() ? css.getPropertyValue('--accent').trim() : color(status),
-        fillOpacity: 0.92,
+        fillColor: this.single() ? css.getPropertyValue('--accent').trim() : color(status === 'stale' ? 'offline' : status),
+        // Los abandonados se ven tenues para no competir con la red actual.
+        fillOpacity: status === 'stale' && !this.single() ? 0.35 : 0.92,
         color: ring,
         weight: 2,
       });
       if (!this.single()) {
-        marker.bindPopup(() => this.buildPopup(node, status, now), { className: 'mesh-popup', closeButton: true });
+        marker.bindPopup(() => this.buildPopup(node, nodeStatus(node.last_seen_us, now), now), { className: 'mesh-popup', closeButton: true });
       }
       marker.addTo(this.markers);
     }

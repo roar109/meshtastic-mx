@@ -26,14 +26,14 @@
   <div class="container">
     <!-- Resumen -->
     <section class="summary" aria-label="Resumen de la red">
-      <app-stat-tile label="Nodos registrados" icon="fa-tower-broadcast" hint="Todos los que han reportado"
-                     [value]="summary().total" [loading]="loadingNodes()" />
-      <app-stat-tile label="En línea" icon="fa-signal" hint="Vistos hace menos de 2 h"
+      <app-stat-tile label="Activos 7 días" icon="fa-signal" hint="La red de esta semana"
+                     [value]="summary().active7d" [loading]="loadingNodes()" />
+      <app-stat-tile label="En línea" icon="fa-circle-dot" hint="Vistos hace menos de 2 h"
                      [value]="summary().online" [loading]="loadingNodes()" />
       <app-stat-tile label="Activos 24 h" icon="fa-clock-rotate-left" hint="Vistos en el último día"
                      [value]="summary().active24h" [loading]="loadingNodes()" />
-      <app-stat-tile label="Con ubicación" icon="fa-location-dot" hint="Aparecen en el mapa"
-                     [value]="summary().withPosition" [loading]="loadingNodes()" />
+      <app-stat-tile label="Registrados" icon="fa-tower-broadcast" [hint]="staleHint()"
+                     [value]="summary().total" [loading]="loadingNodes()" />
       <app-stat-tile label="Paquetes" icon="fa-wave-square" hint="Últimos 7 días"
                      [value]="stats()?.packets_total" [loading]="!stats()">
         @if (stats()?.daily?.length) {
@@ -54,6 +54,7 @@
         }
       </div>
 
+      @if (tab() !== 'estados') {
       <div class="filters">
         <label class="search">
           <span class="visually-hidden">Buscar</span>
@@ -80,6 +81,17 @@
               }
             </select>
           </label>
+          @if (regionOptions().length) {
+            <label class="filter">
+              <span class="visually-hidden">Estado</span>
+              <select class="select" (change)="setRegion($event)">
+                <option value="" [selected]="!region()">Todos los estados</option>
+                @for (r of regionOptions(); track r.value) {
+                  <option [value]="r.value" [selected]="r.value === region()">{{ r.label }} ({{ r.count }})</option>
+                }
+              </select>
+            </label>
+          }
         }
 
         @if (hasFilters()) {
@@ -88,6 +100,7 @@
           </button>
         }
       </div>
+      }
     </div>
 
     @switch (tab()) {
@@ -117,6 +130,17 @@
             @if (totalPages() > 1) { · página {{ page() }} de {{ totalPages() }} }
           </p>
 
+          @if (activity() === 'todos' && staleInResults() > 0) {
+            <div class="stale-note" role="note">
+              <i class="fa-solid fa-ghost" aria-hidden="true"></i>
+              <p>
+                <strong>{{ staleInResults().toLocaleString('es-MX') }} {{ staleInResults() === 1 ? 'nodo' : 'nodos' }}</strong>
+                de esta lista {{ staleInResults() === 1 ? 'lleva' : 'llevan' }} más de {{ staleDays }} días sin reportar. Aparecen al final.
+              </p>
+              <button type="button" class="btn btn-secondary btn--sm" (click)="showRecentOnly()">Ver sólo los activos</button>
+            </div>
+          }
+
           @if (pageNodes().length) {
             <div class="nodes-grid">
               @for (item of pageNodes(); track item.node.node_id) {
@@ -137,6 +161,9 @@
                         @if (item.role) {
                           <span class="chip chip--accent">{{ item.role }}</span>
                         }
+                        @if (item.channel) {
+                          <span class="chip">{{ item.channel }}</span>
+                        }
                       </div>
                     </div>
                     @if (item.image) {
@@ -148,12 +175,11 @@
 
                   <dl class="node-card__meta">
                     <div><dt>Modelo</dt><dd>{{ item.node.hw_model || '—' }}</dd></div>
-                    <div><dt>Canal</dt><dd>{{ item.node.channel || '—' }}</dd></div>
                     <div>
                       <dt>Ubicación</dt>
                       <dd>
                         @if (item.hasPosition) {
-                          <i class="fa-solid fa-location-dot" aria-hidden="true"></i> Sí
+                          <i class="fa-solid fa-location-dot" aria-hidden="true"></i> {{ item.regionName || 'Sí' }}
                         } @else {
                           No reporta
                         }
@@ -253,11 +279,83 @@
           <div class="map-placeholder skeleton" aria-hidden="true"></div>
           <p class="visually-hidden" role="status">Cargando mapa…</p>
         } @else {
+          <div class="map-toolbar">
+            <p class="result-count" role="status">
+              {{ mapNodes().length.toLocaleString('es-MX') }} nodos en el mapa
+              @if (hasFilters()) { (con los filtros aplicados) }
+            </p>
+            @if (activity() === 'todos' && staleOnMapCount() > 0) {
+              <label class="toggle">
+                <input type="checkbox" [checked]="showStale()" (change)="toggleStale($event)" />
+                Mostrar {{ staleOnMapCount().toLocaleString('es-MX') }} nodos sin reportar en más de {{ staleDays }} días
+              </label>
+            }
+          </div>
+          <app-mesh-map [nodes]="mapNodes()" [fitKey]="filterKey()" [height]="620" />
+        }
+      }
+
+      @case ('estados') {
+        @if (loadingNodes() || (!states().length && !statesError())) {
+          <div class="map-placeholder skeleton" aria-hidden="true"></div>
+          <p class="visually-hidden" role="status">Cargando estados…</p>
+        } @else if (statesError() || nodesError()) {
+          <div class="empty-state">
+            <i class="fa-solid fa-plug-circle-xmark" aria-hidden="true"></i>
+            <h3>No pudimos cargar los datos por estado</h3>
+            <button type="button" class="btn btn-primary" (click)="retryNodes()">Reintentar</button>
+          </div>
+        } @else {
+          @let ranking = stateRanking();
           <p class="result-count" role="status">
-            {{ mappableCount().toLocaleString('es-MX') }} nodos con ubicación
-            @if (hasFilters()) { (con los filtros aplicados) }
+            {{ ranking.statesWithActive }} de 32 estados con nodos activos esta semana
           </p>
-          <app-mesh-map [nodes]="filteredNodes()" [fitKey]="filterKey()" [height]="620" />
+
+          <section class="states-panel" aria-labelledby="states-title">
+            <div class="states-panel__head">
+              <h2 id="states-title">Nodos por estado</h2>
+              <p class="states-legend">
+                <span class="states-legend__swatch" aria-hidden="true"></span> Activos en los últimos 7 días
+                · <span class="states-legend__muted">entre paréntesis, registrados</span>
+              </p>
+            </div>
+
+            <ol class="states-list">
+              @for (row of ranking.rows; track row.slug; let i = $index) {
+                <li>
+                  <button type="button" class="state-row" (click)="showRegion(row.slug)"
+                          [attr.aria-label]="row.name + ': ' + row.active + ' activos en 7 días, ' + row.total + ' registrados. Ver sus nodos'">
+                    <span class="state-row__rank">{{ i + 1 }}</span>
+                    <span class="state-row__name">{{ row.name }}</span>
+                    <span class="state-row__bar" aria-hidden="true">
+                      <span [style.width.%]="row.percent" [style.min-width.px]="row.active ? 3 : 0"></span>
+                    </span>
+                    <span class="state-row__value">
+                      <strong>{{ row.active.toLocaleString('es-MX') }}</strong>
+                      <span>({{ row.total.toLocaleString('es-MX') }})</span>
+                    </span>
+                    <i class="fa-solid fa-chevron-right state-row__go" aria-hidden="true"></i>
+                  </button>
+                </li>
+              }
+            </ol>
+
+            <div class="states-notes">
+              @if (ranking.outside.total) {
+                <button type="button" class="link-arrow" (click)="showRegion('fuera')">
+                  <i class="fa-solid fa-earth-americas" aria-hidden="true"></i>
+                  {{ ranking.outside.total.toLocaleString('es-MX') }} nodos reportan una posición fuera de México
+                  ({{ ranking.outside.active.toLocaleString('es-MX') }} activos)
+                </button>
+                <p>Casi todos están en Estados Unidos y llegan a la red mexicana a través de MQTT.</p>
+              }
+              <p>{{ ranking.noPosition.toLocaleString('es-MX') }} nodos no comparten su ubicación y no se cuentan en ningún estado.</p>
+              @if (ranking.empty.length) {
+                <p><strong>Sin nodos registrados:</strong> {{ ranking.empty.join(', ') }}. ¿Vives ahí? <a routerLink="/guides/primeros-pasos">Pon el primero</a>.</p>
+              }
+              <p class="states-source">Límites estatales: INEGI 2020 vía geoBoundaries (CC BY 3.0 IGO), simplificados.</p>
+            </div>
+          </section>
         }
       }
     }
