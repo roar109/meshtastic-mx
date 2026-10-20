@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Meshtastic México">
+  <defs>
+    <linearGradient id="surface" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#08764f"/>
+      <stop offset="1" stop-color="#004b32"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#surface)" d="M32 3.5 57 18v28L32 60.5 7 46V18L32 3.5Z"/>
+  <path fill="none" stroke="#dceee7" stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="m20 23 12-7 12 7v15l-12 7-12-7V23Zm0 0 12 7 12-7M32 30v15"/>
+  <circle cx="20" cy="23" r="4" fill="#fff"/>
+  <circle cx="44" cy="23" r="4" fill="#fff"/>
+  <circle cx="32" cy="45" r="4.5" fill="#fff"/>
+  <path fill="#ce1126" d="M47 40h10v10H47z"/>
+  <path fill="#fff" d="M50.3 42.4h3.4v1.7h-3.4zm0 3h3.4v2.2h-3.4z"/>
+</svg>
