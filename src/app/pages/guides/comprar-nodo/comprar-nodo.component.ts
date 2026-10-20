@@ -57,13 +57,13 @@ export class ComprarNodoComponent {
     {
       name: 'Seeed Studio XIAO ESP32-S3',
       description: 'Placa compacta ESP32-S3 para proyectos personalizados. Requiere un módulo LoRa compatible y su antena para funcionar como nodo Meshtastic.',
-      image: `${FLASHER_IMG}/seeed_xiao_s3.svg`,
+      image: 'https://ae-pic-a1.aliexpress-media.com/kf/S8e0385a82c5445e5b6e100cac718632dW.png?has_lang=1&ver=1_960x960.png_.avif',
       links: [{ label: 'AliExpress', url: 'https://es.aliexpress.com/item/1005010544439249.html' }],
     },
     {
       name: 'Kit XIAO nRF52840 y Wio-SX1262',
       description: 'Kit compacto de bajo consumo con radio LoRa SX1262. Una opción adecuada para nodos portátiles o alimentados por batería.',
-      image: `${FLASHER_IMG}/seeed_xiao_nrf52840_kit.svg`,
+      image: 'https://ae-pic-a1.aliexpress-media.com/kf/S5bd6a68c531b4491bb38ca35c46492567.jpg?has_lang=1&ver=2_960x960q75.jpg_.avif',
       links: [{ label: 'AliExpress', url: 'https://es.aliexpress.com/item/1005008760784706.html' }],
     },
     {
