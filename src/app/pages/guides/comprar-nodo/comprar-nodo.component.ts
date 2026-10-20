@@ -22,7 +22,7 @@ export class ComprarNodoComponent {
       name: 'Heltec v4',
       description: 'La placa más moderna para Meshtastic, versión mejorada del Heltec v3; el módulo con mayor potencia, de 28 dBm.',
       image: `${FLASHER_IMG}/heltec_v4.svg`,
-      links: [{ label: 'AliExpress', url: 'https://es.aliexpress.com/item/1005010062440740.html' }],
+      links: [{ label: 'AliExpress', url: 'https://es.aliexpress.com/item/1005011756799047.html' }],
     },
     {
       name: 'Heltec v3',
@@ -50,9 +50,21 @@ export class ComprarNodoComponent {
       description: 'Módulo versátil, fácil de conseguir y con conector SMA para antena.',
       image: `${FLASHER_IMG}/tlora-v2-1-1_6.svg`,
       links: [
-        { label: 'AliExpress', url: 'https://es.aliexpress.com/item/1005007659670298.html' },
-        { label: 'Mercado Libre', url: 'https://www.mercadolibre.com.mx/ttgo-lora32-v21915mhz/p/MLM47569417' },
+        { label: 'AliExpress', url: 'https://es.aliexpress.com/item/32872078587.html' },
+        { label: 'Mercado Libre', url: 'https://www.mercadolibre.com.mx/ttgo-lilygo-lora-v13-esp32-sx1276-915mhz/up/MLMU696422833' },
       ],
+    },
+    {
+      name: 'Seeed Studio XIAO ESP32-S3',
+      description: 'Placa compacta ESP32-S3 para proyectos personalizados. Requiere un módulo LoRa compatible y su antena para funcionar como nodo Meshtastic.',
+      image: `${FLASHER_IMG}/seeed_xiao_s3.svg`,
+      links: [{ label: 'AliExpress', url: 'https://es.aliexpress.com/item/1005010544439249.html' }],
+    },
+    {
+      name: 'Kit XIAO nRF52840 y Wio-SX1262',
+      description: 'Kit compacto de bajo consumo con radio LoRa SX1262. Una opción adecuada para nodos portátiles o alimentados por batería.',
+      image: `${FLASHER_IMG}/seeed_xiao_nrf52840_kit.svg`,
+      links: [{ label: 'AliExpress', url: 'https://es.aliexpress.com/item/1005008760784706.html' }],
     },
     {
       name: 'Kit Meshtastic RAK4631',
