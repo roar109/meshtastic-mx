@@ -1,11 +1,41 @@
 <!doctype html>
-<html lang="en">
+<html lang="es-MX">
 <head>
   <meta charset="utf-8">
-  <title>MeshtasticMx</title>
+  <title>Meshtastic México</title>
   <base href="/">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <link rel="icon" type="image/x-icon" href="favicon.ico">
+  <meta name="theme-color" content="#00402b">
+  <!-- Valores por defecto; SeoTitleStrategy los ajusta en cada ruta (también en el prerender). -->
+  <meta name="description" content="Comunidad Meshtastic en México: red mesh LoRa descentralizada, mapa de nodos en vivo, guías para empezar y proyectos.">
+  <meta property="og:site_name" content="Meshtastic México">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="es_MX">
+  <meta property="og:title" content="Meshtastic México">
+  <meta property="og:description" content="Comunidad Meshtastic en México: red mesh LoRa descentralizada, mapa de nodos en vivo, guías para empezar y proyectos.">
+  <meta property="og:image" content="https://meshtastic-mx.vercel.app/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Meshtastic México: red mesh comunitaria">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="alternate icon" type="image/x-icon" href="favicon.ico">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
+  <script>
+    // Aplica el tema guardado antes del primer pintado para evitar parpadeos.
+    (function () {
+      try {
+        var theme = localStorage.getItem('theme');
+        if (theme === 'light' || theme === 'dark') {
+          document.documentElement.setAttribute('data-theme', theme);
+        }
+      } catch (e) { }
+    })();
+  </script>
 </head>
 <body>
   <app-root></app-root>

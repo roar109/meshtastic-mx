@@ -16,8 +16,8 @@
             "destination": "https://api.meshtastic.org/resource/$1"
         },
         {
-            "source": "/(.*)",
-            "destination": "/index.html"
+            "source": "/((?!api/).*)",
+            "destination": "/index.csr"
         }
     ]
 }
